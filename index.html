@@ -1,0 +1,297 @@
+<!-- ... existing code ... -->
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- SheetJS with Styles (xlsx-js-style) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap');
+<!-- ... existing code ... -->
+          <div class="bg-amber-50 border border-amber-200 p-3 rounded-lg flex items-center justify-between text-xs text-amber-800">
+            <div class="flex items-center gap-2">
+              <i class="fa-solid fa-file-arrow-up text-base text-amber-600"></i>
+              <span><strong>Excelで一括取り込み:</strong> プルダウン選択可能なテンプレートをダウンロードして読み込みます。（「終日不可」「日直のみ不可」「当直のみ不可」対応）</span>
+            </div>
+            <label class="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3 py-1.5 rounded cursor-pointer transition">
+              Excelを選択
+              <input type="file" accept=".xlsx, .xls" onchange="importUnavailExcel(event)" class="hidden">
+            </label>
+          </div>
+<!-- ... existing code ... -->
+
+    function downloadExcelTemplate() {
+      const monthVal = document.getElementById('shiftMonth').value || '2026-08';
+      const [year, month] = monthVal.split('-').map(Number);
+      const daysInMonth = new Date(year, month, 0).getDate();
+
+      const wsData = [];
+      // Title and Instruction
+      wsData.push([`オンコール不可日入力シート (${year}年${month}月度)`]);
+      wsData.push(["※ 各セルのプルダウンから「可」「終日不可」「日直のみ不可」「当直のみ不可」を選択してください。"]);
+      wsData.push([]); // blank
+
+      // Header Row
+      const header = ['名前 / 日付'];
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateObj = new Date(year, month - 1, d);
+        const dow = ['日','月','火','水','木','金','土'][dateObj.getDay()];
+        header.push(`${d}日(${dow})`);
+      }
+      wsData.push(header);
+
+      // Member Rows
+      members.forEach(m => {
+        const row = [m.name];
+        for (let d = 1; d <= daysInMonth; d++) {
+          const uType = (unavailabilities[m.id] || {})[d];
+          let val = "可";
+          if (uType === 'all') val = "終日不可";
+          else if (uType === 'day') val = "日直のみ不可";
+          else if (uType === 'night') val = "当直のみ不可";
+          row.push(val);
+        }
+        wsData.push(row);
+      });
+
+      const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+      // Data Validation (Dropdown) setup for Excel
+      const maxRow = wsData.length;
+      const maxColLetter = XLSX.utils.encode_col(daysInMonth);
+      
+      ws['!dataValidation'] = [
+        {
+          sqref: `B5:${maxColLetter}${maxRow}`,
+          type: 'list',
+          operator: 'equal',
+          formula1: '"可,終日不可,日直のみ不可,当直のみ不可"',
+          showErrorMessage: true,
+          errorTitle: '入力エラー',
+          error: 'リストから選択してください (可, 終日不可, 日直のみ不可, 当直のみ不可)'
+        }
+      ];
+
+      // Column widths
+      const cols = [{ wch: 16 }];
+      for (let d = 1; d <= daysInMonth; d++) cols.push({ wch: 12 });
+      ws['!cols'] = cols;
+
+      // Styling Template Header
+      if (ws['A1']) ws['A1'].s = { font: { bold: true, size: 14, color: { rgb: "1F4E79" } } };
+      if (ws['A2']) ws['A2'].s = { font: { italic: true, size: 10, color: { rgb: "595959" } } };
+
+      for (let c = 0; c <= daysInMonth; c++) {
+        const cellRef = XLSX.utils.encode_cell({ r: 3, c });
+        if (ws[cellRef]) {
+          ws[cellRef].s = {
+            fill: { fgColor: { rgb: "D9E1F2" } },
+            font: { bold: true, color: { rgb: "1F4E79" } },
+            alignment: { horizontal: "center", vertical: "center" }
+          };
+        }
+      }
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "不可日入力");
+      XLSX.writeFile(wb, `オンコール不可日入力テンプレート_${year}年${month}月.xlsx`);
+    }
+
+    function importUnavailExcel(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        try {
+          const data = new Uint8Array(evt.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const sheetName = workbook.SheetNames[0];
+          const json = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1 });
+
+          if (json.length < 4) return;
+
+          // Find Header Row (where column 0 contains "名前")
+          let headerRowIdx = -1;
+          for (let r = 0; r < json.length; r++) {
+            if (json[r][0] && String(json[r][0]).includes('名前')) {
+              headerRowIdx = r;
+              break;
+            }
+          }
+          if (headerRowIdx === -1) headerRowIdx = 3; // default
+
+          const headerRow = json[headerRowIdx];
+          for (let r = headerRowIdx + 1; r < json.length; r++) {
+            const row = json[r];
+            if (!row || !row[0]) continue;
+            const name = String(row[0]).trim();
+            const member = members.find(m => m.name === name);
+            if (!member) continue;
+
+            if (!unavailabilities[member.id]) unavailabilities[member.id] = {};
+
+            for (let c = 1; c < row.length; c++) {
+              const val = String(row[c] || '').trim();
+              const dayHeader = String(headerRow[c] || '');
+              const dayMatch = dayHeader.match(/(\d+)日/);
+              const dayNum = dayMatch ? parseInt(dayMatch[1]) : c;
+
+              if (val === '終日不可' || val === '終日' || val === '×' || val === 'x' || val === '1') {
+                unavailabilities[member.id][dayNum] = 'all';
+              } else if (val.includes('日直')) {
+                unavailabilities[member.id][dayNum] = 'day';
+              } else if (val.includes('当直')) {
+                unavailabilities[member.id][dayNum] = 'night';
+              } else if (val === '可' || val === '-') {
+                delete unavailabilities[member.id][dayNum];
+              }
+            }
+          }
+          showNotice('Excelから不可日を取り込みました');
+          renderInteractiveCalendar();
+        } catch (err) {
+          showNotice('Excelの読み込みに失敗しました', true);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+<!-- ... existing code ... -->
+    // --- STYLIZED DOWNLOAD EXCEL SHIFT TABLE ---
+    function downloadShiftExcel() {
+      if (!generatedShift) return alert('シフトがまだ生成されていません');
+
+      const monthVal = document.getElementById('shiftMonth').value;
+      const [year, month] = monthVal.split('-').map(Number);
+      const has2nd = document.getElementById('has2nd').value === 'true';
+
+      const ws = {};
+
+      // Helper function to set cell values & styles easily
+      const setCell = (r, c, val, style = {}) => {
+        const cellRef = XLSX.utils.encode_cell({ r, c });
+        ws[cellRef] = {
+          v: val,
+          t: typeof val === 'number' ? 'n' : 's',
+          s: style
+        };
+      };
+
+      // Styles Definition
+      const styleTitle = { font: { bold: true, size: 16, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "1F4E79" } }, alignment: { vertical: "center", indent: 1 } };
+      const styleSubTitle = { font: { italic: true, size: 9, color: { rgb: "D9E1F2" } }, fill: { fgColor: { rgb: "1F4E79" } }, alignment: { vertical: "top", indent: 1 } };
+      
+      const styleHeaderWeekday = { font: { bold: true, size: 10, color: { rgb: "1F4E79" } }, fill: { fgColor: { rgb: "D9E1F2" } }, alignment: { horizontal: "center", vertical: "center" }, border: thinBorder() };
+      const styleHeaderSat = { font: { bold: true, size: 10, color: { rgb: "203764" } }, fill: { fgColor: { rgb: "EDF2F8" } }, alignment: { horizontal: "center", vertical: "center" }, border: thinBorder() };
+      const styleHeaderSun = { font: { bold: true, size: 10, color: { rgb: "C00000" } }, fill: { fgColor: { rgb: "FCE4D6" } }, alignment: { horizontal: "center", vertical: "center" }, border: thinBorder() };
+
+      const styleDateWeekday = { font: { bold: true, size: 10, color: { rgb: "1F4E79" } }, fill: { fgColor: { rgb: "F2F2F2" } }, alignment: { horizontal: "left", vertical: "center", indent: 1 }, border: thinBorder() };
+      const styleDateSat = { font: { bold: true, size: 10, color: { rgb: "203764" } }, fill: { fgColor: { rgb: "EDF2F8" } }, alignment: { horizontal: "left", vertical: "center", indent: 1 }, border: thinBorder() };
+      const styleDateSun = { font: { bold: true, size: 10, color: { rgb: "C00000" } }, fill: { fgColor: { rgb: "FCE4D6" } }, alignment: { horizontal: "left", vertical: "center", indent: 1 }, border: thinBorder() };
+
+      const styleSlot1st = { font: { bold: true, size: 9, color: { rgb: "1F4E79" } }, fill: { fgColor: { rgb: "E8EEF5" } }, alignment: { horizontal: "center", vertical: "center" }, border: thinBorder() };
+      const styleSlot2nd = { font: { bold: true, size: 9, color: { rgb: "1E4620" } }, fill: { fgColor: { rgb: "E2EFDA" } }, alignment: { horizontal: "center", vertical: "center" }, border: thinBorder() };
+      const styleSlotOff = { font: { size: 8, color: { rgb: "A6A6A6" } }, fill: { fgColor: { rgb: "FFFFFF" } }, alignment: { horizontal: "center", vertical: "center" }, border: thinBorder() };
+      const styleEmptyCell = { fill: { fgColor: { rgb: "FAFAFA" } }, border: thinBorder() };
+
+      function thinBorder() {
+        const side = { style: "thin", color: { rgb: "D9D9D9" } };
+        return { top: side, bottom: side, left: side, right: side };
+      }
+
+      // Title Rows
+      setCell(0, 0, `オンコール勤務シフト表（${year}年${month}月度）`, styleTitle);
+      setCell(1, 0, `※ 1st: 主担当 / 2nd: バックアップ（上級医） | 土日祝は日直・当直の2班体制`, styleSubTitle);
+
+      // Merge Title
+      ws['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } }
+      ];
+
+      // Weekday Header
+      const dowNames = ["日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日"];
+      dowNames.forEach((dName, col) => {
+        let st = styleHeaderWeekday;
+        if (col === 0) st = styleHeaderSun;
+        if (col === 6) st = styleHeaderSat;
+        setCell(3, col, dName, st);
+      });
+
+      const daysInMonth = new Date(year, month, 0).getDate();
+      const firstDayOfWeek = new Date(year, month - 1, 1).getDay();
+
+      let currentDay = 1;
+      let currentRow = 4;
+
+      for (let week = 0; week < 6; week++) {
+        if (currentDay > daysInMonth) break;
+
+        const rDate = currentRow;
+        const rD1 = currentRow + 1;
+        const rD2 = currentRow + 2;
+        const rN1 = currentRow + 3;
+        const rN2 = currentRow + 4;
+
+        for (let dow = 0; dow < 7; dow++) {
+          if ((week === 0 && dow < firstDayOfWeek) || currentDay > daysInMonth) {
+            for (let r = rDate; r <= rN2; r++) {
+              setCell(r, dow, "", styleEmptyCell);
+            }
+          } else {
+            const dateStr = `${year}-${String(month).padStart(2,'0')}-${String(currentDay).padStart(2,'0')}`;
+            const isHol = knownHolidays.includes(dateStr);
+            const isSun = dow === 0 || isHol;
+            const isSat = dow === 6;
+
+            const dateStyle = isSun ? styleDateSun : isSat ? styleDateSat : styleDateWeekday;
+            setCell(rDate, dow, `${currentDay}日${isHol ? ' (祝)' : ''}`, dateStyle);
+
+            const dayData = generatedShift.schedule[currentDay] || {};
+
+            if (isSun || isSat) {
+              setCell(rD1, dow, `日直1st: ${getNameWithGrad(dayData['日直1st'])}`, styleSlot1st);
+              setCell(rD2, dow, has2nd ? `日直2nd: ${getNameWithGrad(dayData['日直2nd'])}` : "-", has2nd ? styleSlot2nd : styleSlotOff);
+              setCell(rN1, dow, `当直1st: ${getNameWithGrad(dayData['当直1st'])}`, styleSlot1st);
+              setCell(rN2, dow, has2nd ? `当直2nd: ${getNameWithGrad(dayData['当直2nd'])}` : "-", has2nd ? styleSlot2nd : styleSlotOff);
+            } else {
+              setCell(rD1, dow, "日直: (平日なし)", styleSlotOff);
+              setCell(rD2, dow, "-", styleSlotOff);
+              setCell(rN1, dow, `当直1st: ${getNameWithGrad(dayData['当直1st'])}`, styleSlot1st);
+              setCell(rN2, dow, has2nd ? `当直2nd: ${getNameWithGrad(dayData['当直2nd'])}` : "-", has2nd ? styleSlot2nd : styleSlotOff);
+            }
+
+            currentDay++;
+          }
+        }
+
+        currentRow += 5;
+      }
+
+      // Column Widths & Row Heights
+      const cols = [];
+      for (let i = 0; i < 7; i++) cols.push({ wch: 19 });
+      ws['!cols'] = cols;
+
+      const rows = [
+        { hpt: 28 }, // Title
+        { hpt: 18 }, // Subtitle
+        { hpt: 10 }  // Spacing
+      ];
+
+      ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: currentRow, c: 6 } });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "オンコールシフトカレンダー");
+      XLSX.writeFile(wb, `オンコールシフト表_${year}年${month}月.xlsx`);
+    }
+
+    function getNameWithGrad(mId) {
+      if (!mId) return "-";
+      const m = generatedShift.memberMap[mId];
+      return m ? `${m.name} (${m.grad})` : "-";
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace font-bold(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+  </script>
+</body>
+</html>
