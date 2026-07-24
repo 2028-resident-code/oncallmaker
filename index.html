@@ -1,35 +1,666 @@
-<!-- ... existing code ... -->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>オンコールシフト自動作成アプリ</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
   <!-- FontAwesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- SheetJS with Styles (xlsx-js-style) -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap');
-<!-- ... existing code ... -->
-          <div class="bg-amber-50 border border-amber-200 p-3 rounded-lg flex items-center justify-between text-xs text-amber-800">
-            <div class="flex items-center gap-2">
-              <i class="fa-solid fa-file-arrow-up text-base text-amber-600"></i>
-              <span><strong>Excelで一括取り込み:</strong> プルダウン選択可能なテンプレートをダウンロードして読み込みます。（「終日不可」「日直のみ不可」「当直のみ不可」対応）</span>
-            </div>
-            <label class="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3 py-1.5 rounded cursor-pointer transition">
-              Excelを選択
-              <input type="file" accept=".xlsx, .xls" onchange="importUnavailExcel(event)" class="hidden">
-            </label>
-          </div>
-<!-- ... existing code ... -->
+    body {
+      font-family: 'Noto Sans JP', 'Inter', sans-serif;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
 
+  <!-- Header -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="bg-indigo-600 text-white p-2 rounded-lg flex items-center justify-center">
+          <i class="fa-solid fa-calendar-check text-xl"></i>
+        </div>
+        <div>
+          <h1 class="font-bold text-lg leading-tight">オンコールシフト自動作成</h1>
+          <p class="text-xs text-slate-400">On-Call Shift Manager</p>
+        </div>
+      </div>
+      
+      <!-- Navigation Tabs -->
+      <nav class="flex gap-2">
+        <button id="tabBtnMembers" onclick="switchTab('members')" class="px-4 py-2 rounded-lg text-sm font-semibold transition bg-indigo-600 text-white shadow">
+          <i class="fa-solid fa-users mr-1.5"></i>名簿一覧画面
+        </button>
+        <button id="tabBtnOutput" onclick="switchTab('output')" class="px-4 py-2 rounded-lg text-sm font-semibold transition bg-slate-800 text-slate-300 hover:bg-slate-700">
+          <i class="fa-solid fa-sliders mr-1.5"></i>出力設定・作成画面
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Notice Banner -->
+  <div id="noticeBanner" class="hidden text-sm py-2 px-4 text-center font-medium shadow-inner transition-all duration-300">
+    <span id="noticeText"></span>
+  </div>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6">
+    
+    <!-- ==================== TAB 1: MEMBERS MANAGEMENT ==================== -->
+    <section id="tabMembers" class="space-y-6">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+          <div>
+            <h2 class="text-xl font-bold text-slate-800 flex items-center gap-2">
+              <i class="fa-solid fa-user-gear text-indigo-600"></i>メンバー名簿管理
+            </h2>
+            <p class="text-xs text-slate-500 mt-1">※データはブラウザ（LocalStorage）に自動保存されます。</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="exportMembersJSON()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 transition flex items-center gap-1">
+              <i class="fa-solid fa-download"></i> 名簿バックアップ
+            </button>
+            <label class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 transition cursor-pointer flex items-center gap-1">
+              <i class="fa-solid fa-upload"></i> 名簿復元
+              <input type="file" accept=".json" onchange="importMembersJSON(event)" class="hidden">
+            </label>
+            <button onclick="deleteAllMembers()" class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold rounded-lg border border-rose-200 transition flex items-center gap-1">
+              <i class="fa-solid fa-trash-can"></i> 全員削除
+            </button>
+          </div>
+        </div>
+
+        <!-- Add Member Form -->
+        <form onsubmit="handleAddMember(event)" class="bg-slate-50 p-4 rounded-lg border border-slate-200 mb-6 flex flex-wrap md:flex-nowrap gap-3 items-end">
+          <div class="flex-1 min-w-[160px]">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">氏名 <span class="text-rose-500">*</span></label>
+            <input type="text" id="newMemberName" required placeholder="例: 佐藤 太郎" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+          </div>
+          <div class="w-28">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">年次 (数値) <span class="text-rose-500">*</span></label>
+            <input type="number" id="newMemberGrad" required min="1" max="50" placeholder="例: 3" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+          </div>
+          <div class="w-36">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">傾斜区分 <span class="text-rose-500">*</span></label>
+            <select id="newMemberSlope" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none bg-white">
+              <option value="1">1 (一番入らない)</option>
+              <option value="2" selected>2 (中くらい)</option>
+              <option value="3">3 (よく入る)</option>
+            </select>
+          </div>
+          <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-5 py-2 rounded-lg transition shadow flex items-center gap-1">
+            <i class="fa-solid fa-user-plus"></i> 追加
+          </button>
+        </form>
+
+        <!-- Member List Table -->
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+              <tr>
+                <th class="p-3">氏名</th>
+                <th class="p-3">年次</th>
+                <th class="p-3">傾斜区分</th>
+                <th class="p-3 text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="memberTableBody" class="divide-y divide-slate-200 bg-white">
+              <!-- JS rendered rows -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: OUTPUT & CONFIG ==================== -->
+    <section id="tabOutput" class="hidden space-y-6">
+      
+      <!-- Top Settings Bar -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+        <h2 class="text-xl font-bold text-slate-800 flex items-center gap-2">
+          <i class="fa-solid fa-sliders text-indigo-600"></i>シフト生成条件設定
+        </h2>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <!-- Month Selection -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">対象年月</label>
+            <input type="month" id="shiftMonth" onchange="onMonthOrConfigChange()" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 bg-white">
+          </div>
+
+          <!-- 1st/2nd Toggle -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">1st / 2nd 体制設定</label>
+            <select id="has2nd" onchange="onMonthOrConfigChange()" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold text-indigo-700 bg-indigo-50 border-indigo-200 focus:ring-2 focus:ring-indigo-500">
+              <option value="true" selected>1st / 2nd の2人体制</option>
+              <option value="false">1st のみの1人体制</option>
+            </select>
+          </div>
+
+          <!-- Slope Target Counts -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">傾斜ごとの目標当番回数</label>
+            <div class="grid grid-cols-3 gap-1">
+              <select id="slopeTarget1" class="border border-slate-300 text-xs rounded p-1 bg-white">
+                <!-- JS Populated -->
+              </select>
+              <select id="slopeTarget2" class="border border-slate-300 text-xs rounded p-1 bg-white">
+                <!-- JS Populated -->
+              </select>
+              <select id="slopeTarget3" class="border border-slate-300 text-xs rounded p-1 bg-white">
+                <!-- JS Populated -->
+              </select>
+            </div>
+            <p class="text-[10px] text-slate-400 mt-0.5">左から 傾斜1 (少) / 傾斜2 (中) / 傾斜3 (多)</p>
+          </div>
+        </div>
+
+        <!-- Last Month End assignments -->
+        <div class="bg-slate-50 p-3 rounded-lg border border-slate-200">
+          <label class="block text-xs font-bold text-slate-700 mb-2">
+            <i class="fa-solid fa-clock-rotate-left text-slate-500"></i> 先月末のオンコール担当者 (連勤防止ルール用)
+          </label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+            <div>
+              <span class="block text-slate-500 mb-0.5" id="lblPrevDay2">前月倒数2日目 (1st)</span>
+              <select id="prev2_1st" class="w-full border border-slate-300 rounded p-1 bg-white"><option value="">なし</option></select>
+            </div>
+            <div>
+              <span class="block text-slate-500 mb-0.5" id="lblPrevDay2_2nd">前月倒数2日目 (2nd)</span>
+              <select id="prev2_2nd" class="w-full border border-slate-300 rounded p-1 bg-white"><option value="">なし</option></select>
+            </div>
+            <div>
+              <span class="block text-slate-500 mb-0.5" id="lblPrevDay1">前月末日 (1st)</span>
+              <select id="prev1_1st" class="w-full border border-slate-300 rounded p-1 bg-white"><option value="">なし</option></select>
+            </div>
+            <div>
+              <span class="block text-slate-500 mb-0.5" id="lblPrevDay1_2nd">前月末日 (2nd)</span>
+              <select id="prev1_2nd" class="w-full border border-slate-300 rounded p-1 bg-white"><option value="">なし</option></select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Excel Template Import & Interactive Unavailability Section -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div>
+            <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+              <i class="fa-solid fa-calendar-xmark text-amber-500"></i>不可日・確定日の設定
+            </h3>
+            <p class="text-xs text-slate-500 mt-0.5">下のカレンダーの<strong>日付枠をクリック</strong>すると「可 → 終日不可 → 日直不可 → 当直不可」と切り替わります。</p>
+          </div>
+          
+          <div class="flex flex-wrap gap-2">
+            <button onclick="downloadExcelTemplate()" class="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 rounded-lg text-xs font-semibold transition flex items-center gap-1">
+              <i class="fa-solid fa-file-excel"></i> 不可日入力Excelテンプレート生成
+            </button>
+          </div>
+        </div>
+
+        <!-- Excel Import Drop Zone -->
+        <div class="bg-amber-50 border border-amber-200 p-3 rounded-lg flex items-center justify-between text-xs text-amber-800">
+          <div class="flex items-center gap-2">
+            <i class="fa-solid fa-file-arrow-up text-base text-amber-600"></i>
+            <span><strong>Excelで一括取り込み:</strong> ダウンロードしたテンプレート（プルダウン選択対応）から読み込みます。</span>
+          </div>
+          <label class="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3 py-1.5 rounded cursor-pointer transition">
+            Excelを選択
+            <input type="file" accept=".xlsx, .xls" onchange="importUnavailExcel(event)" class="hidden">
+          </label>
+        </div>
+
+        <!-- Member Selector for Interactive Calendar -->
+        <div class="flex flex-wrap items-center gap-3 pt-2 bg-slate-50 p-3 rounded-lg border border-slate-200">
+          <div class="flex items-center gap-2">
+            <label class="text-xs font-bold text-slate-700"><i class="fa-solid fa-user-pen text-indigo-600"></i> 設定対象メンバー:</label>
+            <select id="selectedMemberForCal" onchange="renderInteractiveCalendar()" class="border border-indigo-300 rounded-lg px-3 py-1.5 text-sm font-bold bg-white text-indigo-900 focus:ring-2 focus:ring-indigo-500 shadow-sm">
+              <!-- Populated via JS -->
+            </select>
+          </div>
+
+          <div class="text-xs text-slate-600 ml-auto flex flex-wrap items-center gap-3 font-medium">
+            <span class="flex items-center gap-1"><span class="w-3 h-3 bg-emerald-500 rounded inline-block"></span> 可</span>
+            <span class="flex items-center gap-1"><span class="w-3 h-3 bg-rose-500 rounded inline-block"></span> 終日不可</span>
+            <span class="flex items-center gap-1"><span class="w-3 h-3 bg-amber-500 rounded inline-block"></span> 日直のみ不可</span>
+            <span class="flex items-center gap-1"><span class="w-3 h-3 bg-purple-500 rounded inline-block"></span> 当直のみ不可</span>
+            <span class="flex items-center gap-1"><span class="w-3 h-3 bg-indigo-600 rounded inline-block"></span> 確定指名</span>
+          </div>
+        </div>
+
+        <!-- Interactive Grid Calendar -->
+        <div id="interactiveCalendar" class="overflow-x-auto border border-slate-200 rounded-lg bg-slate-100 p-2">
+          <!-- JS Grid -->
+        </div>
+      </div>
+
+      <!-- Generate Button -->
+      <div class="text-center py-4">
+        <button id="btnGenerate" onclick="generateShift()" class="bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold text-lg px-10 py-4 rounded-xl shadow-lg hover:shadow-xl transition transform active:scale-95 flex items-center gap-3 mx-auto">
+          <i class="fa-solid fa-wand-magic-sparkles text-xl"></i>
+          <span>オンコールシフトを自動生成する</span>
+        </button>
+      </div>
+
+      <!-- Output Preview Area -->
+      <div id="resultSection" class="hidden bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-200 pb-4">
+          <div>
+            <h3 class="text-xl font-bold text-slate-800 flex items-center gap-2">
+              <i class="fa-solid fa-square-poll-vertical text-indigo-600"></i>生成完了カレンダープレビュー
+            </h3>
+            <p id="resultStatusText" class="text-xs text-emerald-600 font-medium mt-0.5"></p>
+          </div>
+          <button onclick="downloadShiftExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-5 py-2.5 rounded-lg transition shadow flex items-center gap-2">
+            <i class="fa-solid fa-file-excel text-base"></i> カレンダー型Excelをダウンロード
+          </button>
+        </div>
+
+        <!-- Monthly Calendar Result View -->
+        <div id="shiftResultCalendar" class="overflow-x-auto border border-slate-200 rounded-lg">
+          <!-- JS Rendered Result Calendar -->
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // --- APP STATE ---
+    let members = [];
+    let unavailabilities = {}; // { memberId: { day: 'all' | 'day' | 'night' } }
+    let fixedAssignments = {}; // { day: { '日直1st': mId, '日直2nd': mId, '当直1st': mId, '当直2nd': mId } }
+    let generatedShift = null;
+
+    const knownHolidays = [
+      "2026-01-01", "2026-01-12", "2026-02-11", "2026-02-23", "2026-03-20",
+      "2026-04-29", "2026-05-03", "2026-05-04", "2026-05-05", "2026-05-06",
+      "2026-07-20", "2026-08-11", "2026-09-21", "2026-09-22", "2026-09-23",
+      "2026-10-12", "2026-11-03", "2026-11-23"
+    ];
+
+    // --- INITIALIZATION ---
+    window.onload = function() {
+      const today = new Date();
+      const defaultMonthStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+      document.getElementById('shiftMonth').value = defaultMonthStr;
+
+      loadMembers();
+      initSlopeOptions();
+      onMonthOrConfigChange();
+    };
+
+    function showNotice(msg, isError = false) {
+      const banner = document.getElementById('noticeBanner');
+      const text = document.getElementById('noticeText');
+      text.innerText = msg;
+      banner.className = `py-2.5 px-4 text-center font-bold shadow-inner transition-all duration-300 text-sm ${isError ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}`;
+      banner.classList.remove('hidden');
+      setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 5000);
+    }
+
+    // --- TAB SWITCHING ---
+    function switchTab(tab) {
+      const btnM = document.getElementById('tabBtnMembers');
+      const btnO = document.getElementById('tabBtnOutput');
+      const secM = document.getElementById('tabMembers');
+      const secO = document.getElementById('tabOutput');
+
+      if (tab === 'members') {
+        secM.classList.remove('hidden');
+        secO.classList.add('hidden');
+        btnM.className = "px-4 py-2 rounded-lg text-sm font-semibold transition bg-indigo-600 text-white shadow";
+        btnO.className = "px-4 py-2 rounded-lg text-sm font-semibold transition bg-slate-800 text-slate-300 hover:bg-slate-700";
+      } else {
+        secM.classList.add('hidden');
+        secO.classList.remove('hidden');
+        btnO.className = "px-4 py-2 rounded-lg text-sm font-semibold transition bg-indigo-600 text-white shadow";
+        btnM.className = "px-4 py-2 rounded-lg text-sm font-semibold transition bg-slate-800 text-slate-300 hover:bg-slate-700";
+        onMonthOrConfigChange();
+      }
+    }
+
+    // --- MEMBER MANAGEMENT & LOCALSTORAGE ---
+    function loadMembers() {
+      const data = localStorage.getItem('oncall_members');
+      if (data) {
+        try {
+          members = JSON.parse(data);
+        } catch (e) {
+          members = defaultInitialMembers();
+        }
+      } else {
+        members = defaultInitialMembers();
+        saveMembersToStorage();
+      }
+      renderMemberTable();
+    }
+
+    function defaultInitialMembers() {
+      return [
+        { id: 'm1', name: '佐藤 太郎', grad: 2, slope: 1 },
+        { id: 'm2', name: '鈴木 一郎', grad: 3, slope: 1 },
+        { id: 'm3', name: '高橋 次郎', grad: 4, slope: 2 },
+        { id: 'm4', name: '田中 三郎', grad: 5, slope: 2 },
+        { id: 'm5', name: '伊藤 四郎', grad: 8, slope: 3 },
+        { id: 'm6', name: '渡辺 五郎', grad: 10, slope: 3 }
+      ];
+    }
+
+    function saveMembersToStorage() {
+      localStorage.setItem('oncall_members', JSON.stringify(members));
+    }
+
+    function handleAddMember(e) {
+      e.preventDefault();
+      const name = document.getElementById('newMemberName').value.trim();
+      const grad = parseInt(document.getElementById('newMemberGrad').value, 10);
+      const slope = parseInt(document.getElementById('newMemberSlope').value, 10);
+
+      if (!name || isNaN(grad)) return;
+
+      const newId = 'm_' + Date.now();
+      members.push({ id: newId, name, grad, slope });
+      saveMembersToStorage();
+      renderMemberTable();
+
+      document.getElementById('newMemberName').value = '';
+      document.getElementById('newMemberGrad').value = '';
+      showNotice(`${name} さんを追加しました`);
+    }
+
+    function deleteMember(id) {
+      const m = members.find(item => item.id === id);
+      const mName = m ? m.name : '';
+      members = members.filter(item => item.id !== id);
+      delete unavailabilities[id];
+      saveMembersToStorage();
+      renderMemberTable();
+      showNotice(`${mName} さんを削除しました`);
+    }
+
+    function deleteAllMembers() {
+      members = [];
+      unavailabilities = {};
+      saveMembersToStorage();
+      renderMemberTable();
+      showNotice('すべてのメンバーを削除しました');
+    }
+
+    function renderMemberTable() {
+      const tbody = document.getElementById('memberTableBody');
+      tbody.innerHTML = '';
+
+      if (members.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="p-4 text-center text-slate-400">登録メンバーがいません。「追加」から新規登録してください。</td></tr>`;
+        return;
+      }
+
+      members.forEach(m => {
+        const tr = document.createElement('tr');
+        tr.className = "hover:bg-slate-50 transition";
+        tr.innerHTML = `
+          <td class="p-3 font-medium text-slate-800">${escapeHtml(m.name)}</td>
+          <td class="p-3 text-slate-600">${m.grad}年目</td>
+          <td class="p-3 text-slate-600">傾斜 ${m.slope} (${m.slope === 1 ? '少' : m.slope === 2 ? '中' : '多'})</td>
+          <td class="p-3 text-right">
+            <button onclick="deleteMember('${m.id}')" class="text-rose-600 hover:text-rose-800 font-semibold text-xs px-2.5 py-1 rounded hover:bg-rose-50 transition border border-rose-200">
+              <i class="fa-solid fa-user-minus"></i> 削除
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function exportMembersJSON() {
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(members, null, 2));
+      const downloadAnchor = document.createElement('a');
+      downloadAnchor.setAttribute("href", dataStr);
+      downloadAnchor.setAttribute("download", `oncall_members_${new Date().toISOString().slice(0,10)}.json`);
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+    }
+
+    function importMembersJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        try {
+          const parsed = JSON.parse(evt.target.result);
+          if (Array.isArray(parsed)) {
+            members = parsed;
+            saveMembersToStorage();
+            renderMemberTable();
+            showNotice('名簿データを復元しました');
+          }
+        } catch (err) {
+          showNotice('無効なファイルフォーマットです', true);
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // --- CONFIG & INTERACTIVE CALENDAR ---
+    function initSlopeOptions() {
+      const s1 = document.getElementById('slopeTarget1');
+      const s2 = document.getElementById('slopeTarget2');
+      const s3 = document.getElementById('slopeTarget3');
+
+      [s1, s2, s3].forEach(s => s.innerHTML = '');
+
+      for (let i = 0; i <= 15; i++) {
+        s1.add(new Option(`1: ${i}回`, i, false, i === 2));
+        s2.add(new Option(`2: ${i}回`, i, false, i === 4));
+        s3.add(new Option(`3: ${i}回`, i, false, i === 6));
+      }
+    }
+
+    function onMonthOrConfigChange() {
+      populatePrevMonthMemberSelects();
+      populateMemberSelectForCal();
+      renderInteractiveCalendar();
+    }
+
+    function populatePrevMonthMemberSelects() {
+      const monthVal = document.getElementById('shiftMonth').value || '2026-08';
+      const [year, month] = monthVal.split('-').map(Number);
+
+      const dPrev1 = new Date(year, month - 1, 0);
+      const dPrev2 = new Date(year, month - 1, -1);
+
+      document.getElementById('lblPrevDay2').innerText = `${dPrev2.getMonth()+1}/${dPrev2.getDate()} 1st`;
+      document.getElementById('lblPrevDay2_2nd').innerText = `${dPrev2.getMonth()+1}/${dPrev2.getDate()} 2nd`;
+      document.getElementById('lblPrevDay1').innerText = `${dPrev1.getMonth()+1}/${dPrev1.getDate()} 1st`;
+      document.getElementById('lblPrevDay1_2nd').innerText = `${dPrev1.getMonth()+1}/${dPrev1.getDate()} 2nd`;
+
+      const selects = ['prev2_1st', 'prev2_2nd', 'prev1_1st', 'prev1_2nd'];
+      selects.forEach(id => {
+        const el = document.getElementById(id);
+        const currVal = el.value;
+        el.innerHTML = '<option value="">(選択なし)</option>';
+        members.forEach(m => {
+          el.add(new Option(`${m.name} (${m.grad}年目)`, m.id, false, m.id === currVal));
+        });
+      });
+    }
+
+    function populateMemberSelectForCal() {
+      const select = document.getElementById('selectedMemberForCal');
+      const currVal = select.value;
+      select.innerHTML = '';
+      members.forEach(m => {
+        select.add(new Option(`${m.name} (${m.grad}年目)`, m.id, false, m.id === currVal));
+      });
+    }
+
+    function renderInteractiveCalendar() {
+      const container = document.getElementById('interactiveCalendar');
+      container.innerHTML = '';
+
+      const monthVal = document.getElementById('shiftMonth').value || '2026-08';
+      const [year, month] = monthVal.split('-').map(Number);
+      const selectedMemberId = document.getElementById('selectedMemberForCal').value;
+      const has2nd = document.getElementById('has2nd').value === 'true';
+
+      if (!selectedMemberId) {
+        container.innerHTML = `<div class="p-6 text-center text-slate-500 font-bold bg-white rounded-lg">メンバーを登録・選択してください。</div>`;
+        return;
+      }
+
+      const daysInMonth = new Date(year, month, 0).getDate();
+      const firstDayOfWeek = new Date(year, month - 1, 1).getDay(); // 0: Sun
+
+      const grid = document.createElement('div');
+      grid.className = "grid grid-cols-7 gap-1.5 text-xs";
+
+      const dows = ['日', '月', '火', '水', '木', '金', '土'];
+      dows.forEach((d, i) => {
+        const h = document.createElement('div');
+        h.className = `p-2 text-center font-bold rounded ${i === 0 ? 'bg-rose-200 text-rose-800' : i === 6 ? 'bg-blue-200 text-blue-800' : 'bg-slate-300 text-slate-800'}`;
+        h.innerText = d;
+        grid.appendChild(h);
+      });
+
+      // Leading Empty Cells
+      for (let i = 0; i < firstDayOfWeek; i++) {
+        const empty = document.createElement('div');
+        empty.className = "bg-slate-200/50 min-h-[90px] rounded border border-slate-200 opacity-40";
+        grid.appendChild(empty);
+      }
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateObj = new Date(year, month - 1, day);
+        const dow = dateObj.getDay();
+        const dateStr = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+        const isHol = knownHolidays.includes(dateStr);
+        const isWeekend = dow === 0 || dow === 6 || isHol;
+
+        const uType = (unavailabilities[selectedMemberId] || {})[day];
+        const fixedInfo = fixedAssignments[day] || {};
+
+        // Prominent Status Styling based on Unavailability
+        let cellColorClass = "bg-white border-slate-300 hover:border-indigo-400";
+        let statusBadge = `<span class="bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.5 text-[10px] rounded font-bold">可 ◯</span>`;
+
+        if (uType === 'all') {
+          cellColorClass = "bg-rose-100 border-rose-400 text-rose-900 shadow-sm";
+          statusBadge = `<span class="bg-rose-600 text-white px-1.5 py-0.5 text-[10px] rounded font-bold">終日不可 ✕</span>`;
+        } else if (uType === 'day') {
+          cellColorClass = "bg-amber-100 border-amber-400 text-amber-900 shadow-sm";
+          statusBadge = `<span class="bg-amber-600 text-white px-1.5 py-0.5 text-[10px] rounded font-bold">日直不可 ☀</span>`;
+        } else if (uType === 'night') {
+          cellColorClass = "bg-purple-100 border-purple-400 text-purple-900 shadow-sm";
+          statusBadge = `<span class="bg-purple-600 text-white px-1.5 py-0.5 text-[10px] rounded font-bold">当直不可 🌙</span>`;
+        } else if (isWeekend) {
+          cellColorClass = dow === 0 || isHol ? 'bg-rose-50/70 border-rose-200' : 'bg-blue-50/70 border-blue-200';
+        }
+
+        const cell = document.createElement('div');
+        cell.className = `min-h-[95px] p-2 rounded-lg border-2 flex flex-col justify-between transition cursor-pointer select-none ${cellColorClass}`;
+
+        // Header slot rendering
+        let slotsHtml = '';
+        if (isWeekend) {
+          slotsHtml += renderFixedSlotBadge(day, '日直1st', fixedInfo, selectedMemberId);
+          if (has2nd) slotsHtml += renderFixedSlotBadge(day, '日直2nd', fixedInfo, selectedMemberId);
+        }
+        slotsHtml += renderFixedSlotBadge(day, '当直1st', fixedInfo, selectedMemberId);
+        if (has2nd) slotsHtml += renderFixedSlotBadge(day, '当直2nd', fixedInfo, selectedMemberId);
+
+        cell.innerHTML = `
+          <div>
+            <div class="flex justify-between items-center border-b border-slate-200/60 pb-1 mb-1">
+              <span class="font-extrabold text-sm ${dow === 0 || isHol ? 'text-rose-700' : dow === 6 ? 'text-blue-700' : 'text-slate-800'}">${day}日</span>
+              ${statusBadge}
+            </div>
+          </div>
+          <div class="space-y-1 mt-1 text-[10px]">
+            ${slotsHtml}
+          </div>
+        `;
+
+        // Click Handler for Unavailability Cycling
+        cell.onclick = (e) => {
+          if (e.target.closest('[data-slot="true"]')) return; // handled by fixed badge
+          cycleUnavailability(selectedMemberId, day);
+        };
+
+        grid.appendChild(cell);
+      }
+
+      container.appendChild(grid);
+    }
+
+    function renderFixedSlotBadge(day, slotName, fixedInfo, memberId) {
+      const assignedId = fixedInfo[slotName];
+      const isMe = assignedId === memberId;
+      const label = slotName.replace('1st', '1').replace('2nd', '2');
+      return `
+        <div onclick="toggleFixedAssignment(event, ${day}, '${slotName}', '${memberId}')" 
+             data-slot="true"
+             class="p-1 rounded text-[9px] text-center font-bold border transition cursor-pointer ${
+               isMe ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm' : assignedId ? 'bg-slate-200 text-slate-700 border-slate-300' : 'bg-white/80 text-slate-500 border-dashed border-slate-300 hover:bg-indigo-50 hover:text-indigo-700'
+             }">
+          ${label}: ${assignedId ? (members.find(m => m.id === assignedId)?.name || '確定') : 'クリックで指名'}
+        </div>
+      `;
+    }
+
+    function cycleUnavailability(memberId, day) {
+      if (!unavailabilities[memberId]) unavailabilities[memberId] = {};
+      const curr = unavailabilities[memberId][day];
+
+      if (!curr) unavailabilities[memberId][day] = 'all';
+      else if (curr === 'all') unavailabilities[memberId][day] = 'day';
+      else if (curr === 'day') unavailabilities[memberId][day] = 'night';
+      else delete unavailabilities[memberId][day];
+
+      renderInteractiveCalendar();
+    }
+
+    function toggleFixedAssignment(e, day, slotName, memberId) {
+      e.stopPropagation();
+      if (!fixedAssignments[day]) fixedAssignments[day] = {};
+      if (fixedAssignments[day][slotName] === memberId) {
+        delete fixedAssignments[day][slotName];
+      } else {
+        fixedAssignments[day][slotName] = memberId;
+      }
+      renderInteractiveCalendar();
+    }
+
+    // --- EXCEL TEMPLATE GENERATION & IMPORT ---
     function downloadExcelTemplate() {
       const monthVal = document.getElementById('shiftMonth').value || '2026-08';
       const [year, month] = monthVal.split('-').map(Number);
       const daysInMonth = new Date(year, month, 0).getDate();
 
       const wsData = [];
-      // Title and Instruction
       wsData.push([`オンコール不可日入力シート (${year}年${month}月度)`]);
       wsData.push(["※ 各セルのプルダウンから「可」「終日不可」「日直のみ不可」「当直のみ不可」を選択してください。"]);
-      wsData.push([]); // blank
+      wsData.push([]);
 
-      // Header Row
       const header = ['名前 / 日付'];
       for (let d = 1; d <= daysInMonth; d++) {
         const dateObj = new Date(year, month - 1, d);
@@ -38,7 +669,6 @@
       }
       wsData.push(header);
 
-      // Member Rows
       members.forEach(m => {
         const row = [m.name];
         for (let d = 1; d <= daysInMonth; d++) {
@@ -53,8 +683,6 @@
       });
 
       const ws = XLSX.utils.aoa_to_sheet(wsData);
-
-      // Data Validation (Dropdown) setup for Excel
       const maxRow = wsData.length;
       const maxColLetter = XLSX.utils.encode_col(daysInMonth);
       
@@ -70,25 +698,9 @@
         }
       ];
 
-      // Column widths
       const cols = [{ wch: 16 }];
       for (let d = 1; d <= daysInMonth; d++) cols.push({ wch: 12 });
       ws['!cols'] = cols;
-
-      // Styling Template Header
-      if (ws['A1']) ws['A1'].s = { font: { bold: true, size: 14, color: { rgb: "1F4E79" } } };
-      if (ws['A2']) ws['A2'].s = { font: { italic: true, size: 10, color: { rgb: "595959" } } };
-
-      for (let c = 0; c <= daysInMonth; c++) {
-        const cellRef = XLSX.utils.encode_cell({ r: 3, c });
-        if (ws[cellRef]) {
-          ws[cellRef].s = {
-            fill: { fgColor: { rgb: "D9E1F2" } },
-            font: { bold: true, color: { rgb: "1F4E79" } },
-            alignment: { horizontal: "center", vertical: "center" }
-          };
-        }
-      }
 
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "不可日入力");
@@ -108,7 +720,6 @@
 
           if (json.length < 4) return;
 
-          // Find Header Row (where column 0 contains "名前")
           let headerRowIdx = -1;
           for (let r = 0; r < json.length; r++) {
             if (json[r][0] && String(json[r][0]).includes('名前')) {
@@ -116,7 +727,7 @@
               break;
             }
           }
-          if (headerRowIdx === -1) headerRowIdx = 3; // default
+          if (headerRowIdx === -1) headerRowIdx = 3;
 
           const headerRow = json[headerRowIdx];
           for (let r = headerRowIdx + 1; r < json.length; r++) {
@@ -153,10 +764,253 @@
       };
       reader.readAsArrayBuffer(file);
     }
-<!-- ... existing code ... -->
+
+    // --- SHIFT GENERATION ENGINE ---
+    function generateShift() {
+      if (members.length === 0) {
+        showNotice('メンバーが登録されていません。名簿画面で登録してください。', true);
+        return;
+      }
+
+      const monthVal = document.getElementById('shiftMonth').value || '2026-08';
+      const [year, month] = monthVal.split('-').map(Number);
+      const has2nd = document.getElementById('has2nd').value === 'true';
+
+      const targetCounts = {
+        1: parseInt(document.getElementById('slopeTarget1').value, 10),
+        2: parseInt(document.getElementById('slopeTarget2').value, 10),
+        3: parseInt(document.getElementById('slopeTarget3').value, 10)
+      };
+
+      const daysInMonth = new Date(year, month, 0).getDate();
+
+      // Member Map
+      const memberMap = {};
+      members.forEach(m => memberMap[m.id] = m);
+
+      // Pre-fill history to check consecutive limits
+      const prev2_1st = document.getElementById('prev2_1st').value;
+      const prev2_2nd = document.getElementById('prev2_2nd').value;
+      const prev1_1st = document.getElementById('prev1_1st').value;
+      const prev1_2nd = document.getElementById('prev1_2nd').value;
+
+      const history = {};
+      history[-1] = [prev2_1st, prev2_2nd].filter(Boolean);
+      history[0] = [prev1_1st, prev1_2nd].filter(Boolean);
+
+      let success = false;
+      let relaxConsecutiveRule = false;
+      let schedule = {};
+
+      // Try strict rule first, then relaxed rule
+      for (let attempt = 0; attempt < 2; attempt++) {
+        relaxConsecutiveRule = (attempt === 1);
+        schedule = runBacktrackingSolver(daysInMonth, year, month, has2nd, targetCounts, history, relaxConsecutiveRule);
+        if (schedule) {
+          success = true;
+          break;
+        }
+      }
+
+      if (!success) {
+        showNotice('条件を満たすシフトが生成できませんでした。不可日や回数、年次制約を緩和してください。', true);
+        return;
+      }
+
+      generatedShift = {
+        year, month, daysInMonth, has2nd, schedule, memberMap
+      };
+
+      renderResultCalendar();
+      showNotice(relaxConsecutiveRule ? '【注意】翌々日の連続制限を緩和してシフトを生成しました' : '条件をすべて満たすシフトを正常に生成しました');
+    }
+
+    function runBacktrackingSolver(daysInMonth, year, month, has2nd, targetCounts, initialHistory, relaxConsecutive) {
+      const assignedCounts = {};
+      members.forEach(m => assignedCounts[m.id] = 0);
+
+      const history = { ...initialHistory };
+      const schedule = {};
+      let iterations = 0;
+      const MAX_ITERATIONS = 80000; // Safeguard against freezing
+
+      function isAvailable(mId, day, slotType) {
+        const uType = (unavailabilities[mId] || {})[day];
+        if (uType === 'all') return false;
+        if (slotType.includes('日直') && uType === 'day') return false;
+        if (slotType.includes('当直') && uType === 'night') return false;
+
+        // Consecutive restriction check (prev 1 day)
+        const prev1 = history[day - 1] || [];
+        if (prev1.includes(mId)) return false;
+
+        // Consecutive restriction check (prev 2 days)
+        if (!relaxConsecutive) {
+          const prev2 = history[day - 2] || [];
+          if (prev2.includes(mId)) return false;
+        }
+
+        return true;
+      }
+
+      function solveDay(day) {
+        if (day > daysInMonth) return true;
+        if (++iterations > MAX_ITERATIONS) return false;
+
+        const dateObj = new Date(year, month - 1, day);
+        const dow = dateObj.getDay();
+        const dateStr = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+        const isHol = knownHolidays.includes(dateStr);
+        const isWeekend = dow === 0 || dow === 6 || isHol;
+
+        const slots = isWeekend 
+          ? (has2nd ? ['日直1st', '日直2nd', '当直1st', '当直2nd'] : ['日直1st', '当直1st'])
+          : (has2nd ? ['当直1st', '当直2nd'] : ['当直1st']);
+
+        const dayAssignments = {};
+        const dayUsedMembers = new Set();
+
+        function solveSlots(slotIndex) {
+          if (slotIndex >= slots.length) {
+            schedule[day] = { ...dayAssignments };
+            history[day] = Array.from(dayUsedMembers);
+            return solveDay(day + 1);
+          }
+
+          const slotName = slots[slotIndex];
+          const fixedMemberId = (fixedAssignments[day] || {})[slotName];
+
+          let candidates = members.filter(m => !dayUsedMembers.has(m.id));
+
+          if (fixedMemberId) {
+            candidates = candidates.filter(m => m.id === fixedMemberId);
+          }
+
+          // Stable sorting by remaining needed counts + deterministic shuffle
+          candidates = candidates.slice().sort((a, b) => {
+            const targetA = targetCounts[a.slope] || 0;
+            const targetB = targetCounts[b.slope] || 0;
+            const remainingA = targetA - assignedCounts[a.id];
+            const remainingB = targetB - assignedCounts[b.id];
+            return remainingB - remainingA;
+          });
+
+          for (const m of candidates) {
+            if (!isAvailable(m.id, day, slotName)) continue;
+
+            // Grade Checks for 1st vs 2nd
+            if (slotName.endsWith('2nd')) {
+              const pair1stSlot = slotName.startsWith('日直') ? '日直1st' : '当直1st';
+              const m1stId = dayAssignments[pair1stSlot];
+              if (m1stId) {
+                const m1st = members.find(item => item.id === m1stId);
+                const is1stFixedSlope1 = (fixedAssignments[day] || {})[pair1stSlot] && m1st.slope === 1;
+
+                if (is1stFixedSlope1) {
+                  if (m.grad >= m1st.grad) continue;
+                } else {
+                  if (m.grad <= m1st.grad) continue;
+                }
+              }
+            }
+
+            // Assign
+            dayAssignments[slotName] = m.id;
+            dayUsedMembers.add(m.id);
+            assignedCounts[m.id]++;
+
+            if (solveSlots(slotIndex + 1)) return true;
+
+            // Backtrack
+            delete dayAssignments[slotName];
+            dayUsedMembers.delete(m.id);
+            assignedCounts[m.id]--;
+          }
+
+          return false;
+        }
+
+        return solveSlots(0);
+      }
+
+      return solveDay(1) ? schedule : null;
+    }
+
+    // --- RENDER RESULT CALENDAR ---
+    function renderResultCalendar() {
+      const section = document.getElementById('resultSection');
+      const container = document.getElementById('shiftResultCalendar');
+      section.classList.remove('hidden');
+      container.innerHTML = '';
+
+      const { year, month, daysInMonth, has2nd, schedule } = generatedShift;
+      const firstDayOfWeek = new Date(year, month - 1, 1).getDay();
+
+      const table = document.createElement('table');
+      table.className = "w-full text-center text-xs border-collapse";
+
+      let html = `<thead class="bg-slate-800 text-white"><tr>`;
+      const dows = ['日', '月', '火', '水', '木', '金', '土'];
+      dows.forEach((d, i) => {
+        html += `<th class="p-2.5 border border-slate-700 w-[14.28%] ${i===0?'bg-rose-900':i===6?'bg-blue-900':''}">${d}</th>`;
+      });
+      html += `</tr></thead><tbody class="bg-white">`;
+
+      let dayCounter = 1;
+      for (let week = 0; week < 6; week++) {
+        if (dayCounter > daysInMonth) break;
+        html += `<tr>`;
+
+        for (let dow = 0; dow < 7; dow++) {
+          if ((week === 0 && dow < firstDayOfWeek) || dayCounter > daysInMonth) {
+            html += `<td class="bg-slate-50 border border-slate-200 p-2"></td>`;
+          } else {
+            const currentDay = dayCounter;
+            const dateStr = `${year}-${String(month).padStart(2,'0')}-${String(currentDay).padStart(2,'0')}`;
+            const isHol = knownHolidays.includes(dateStr);
+            const isWeekend = dow === 0 || dow === 6 || isHol;
+            const dayData = schedule[currentDay] || {};
+
+            html += `
+              <td class="align-top border border-slate-200 p-2 h-28 ${isWeekend ? (dow === 0 || isHol ? 'bg-rose-50/40' : 'bg-blue-50/40') : ''}">
+                <div class="font-extrabold text-left mb-1.5 text-slate-800 text-sm ${dow===0||isHol?'text-rose-600':dow===6?'text-blue-600':''}">
+                  ${currentDay}日 ${isHol ? '<span class="text-[10px] bg-rose-100 text-rose-700 px-1 rounded">(祝)</span>' : ''}
+                </div>
+                <div class="space-y-1 text-left">
+                  ${isWeekend ? `
+                    <div class="bg-indigo-50 text-indigo-900 p-1 rounded border border-indigo-200 font-medium">
+                      <strong>日1:</strong> ${getNameWithGrad(dayData['日直1st'])}
+                    </div>
+                    ${has2nd ? `
+                    <div class="bg-emerald-50 text-emerald-900 p-1 rounded border border-emerald-200 font-medium">
+                      <strong>日2:</strong> ${getNameWithGrad(dayData['日直2nd'])}
+                    </div>` : ''}
+                  ` : ''}
+                  <div class="bg-indigo-100 text-indigo-950 p-1 rounded border border-indigo-300 font-medium">
+                    <strong>当1:</strong> ${getNameWithGrad(dayData['当直1st'])}
+                  </div>
+                  ${has2nd ? `
+                  <div class="bg-emerald-100 text-emerald-950 p-1 rounded border border-emerald-300 font-medium">
+                    <strong>当2:</strong> ${getNameWithGrad(dayData['当直2nd'])}
+                  </div>` : ''}
+                </div>
+              </td>
+            `;
+            dayCounter++;
+          }
+        }
+        html += `</tr>`;
+      }
+
+      html += `</tbody>`;
+      table.innerHTML = html;
+      container.appendChild(table);
+      section.scrollIntoView({ behavior: 'smooth' });
+    }
+
     // --- STYLIZED DOWNLOAD EXCEL SHIFT TABLE ---
     function downloadShiftExcel() {
-      if (!generatedShift) return alert('シフトがまだ生成されていません');
+      if (!generatedShift) return;
 
       const monthVal = document.getElementById('shiftMonth').value;
       const [year, month] = monthVal.split('-').map(Number);
@@ -164,7 +1018,6 @@
 
       const ws = {};
 
-      // Helper function to set cell values & styles easily
       const setCell = (r, c, val, style = {}) => {
         const cellRef = XLSX.utils.encode_cell({ r, c });
         ws[cellRef] = {
@@ -174,7 +1027,12 @@
         };
       };
 
-      // Styles Definition
+      const thinBorder = () => {
+        const side = { style: "thin", color: { rgb: "D9D9D9" } };
+        return { top: side, bottom: side, left: side, right: side };
+      };
+
+      // Styles
       const styleTitle = { font: { bold: true, size: 16, color: { rgb: "FFFFFF" } }, fill: { fgColor: { rgb: "1F4E79" } }, alignment: { vertical: "center", indent: 1 } };
       const styleSubTitle = { font: { italic: true, size: 9, color: { rgb: "D9E1F2" } }, fill: { fgColor: { rgb: "1F4E79" } }, alignment: { vertical: "top", indent: 1 } };
       
@@ -191,16 +1049,10 @@
       const styleSlotOff = { font: { size: 8, color: { rgb: "A6A6A6" } }, fill: { fgColor: { rgb: "FFFFFF" } }, alignment: { horizontal: "center", vertical: "center" }, border: thinBorder() };
       const styleEmptyCell = { fill: { fgColor: { rgb: "FAFAFA" } }, border: thinBorder() };
 
-      function thinBorder() {
-        const side = { style: "thin", color: { rgb: "D9D9D9" } };
-        return { top: side, bottom: side, left: side, right: side };
-      }
-
-      // Title Rows
+      // Title
       setCell(0, 0, `オンコール勤務シフト表（${year}年${month}月度）`, styleTitle);
       setCell(1, 0, `※ 1st: 主担当 / 2nd: バックアップ（上級医） | 土日祝は日直・当直の2班体制`, styleSubTitle);
 
-      // Merge Title
       ws['!merges'] = [
         { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
         { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } }
@@ -265,16 +1117,9 @@
         currentRow += 5;
       }
 
-      // Column Widths & Row Heights
       const cols = [];
       for (let i = 0; i < 7; i++) cols.push({ wch: 19 });
       ws['!cols'] = cols;
-
-      const rows = [
-        { hpt: 28 }, // Title
-        { hpt: 18 }, // Subtitle
-        { hpt: 10 }  // Spacing
-      ];
 
       ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: currentRow, c: 6 } });
 
@@ -290,7 +1135,12 @@
     }
 
     function escapeHtml(str) {
-      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace font-bold(/>/g, '&gt;').replace(/"/g, '&quot;');
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
     }
   </script>
 </body>
